@@ -36,33 +36,42 @@ Both shortcuts write one compact JSONL file per day to **Files → iCloud Drive 
 
 ## 2. Sync into ActivityWatch
 
-Recent ActivityWatch (`aw-tauri` / `aw-webui` `v0.14.5`) natively handles iOS Screen Time buckets and multi-device overlap:
+Recent ActivityWatch (`aw-tauri` / `aw-webui` `v0.14.5`) natively supports iOS Screen Time buckets and multi-device overlap with no forks or UI patches needed:
 
-- App bucket: `aw-import-screentime_ios_iphone` (`type: "app"`, `hostname: "iphone"`). Events include both `app` and `title` because `aw-webui` runs `merge_events_by_keys(events, ["app", "title"])` on `aw-import-screentime*` buckets and drops events missing `title`.
-- Website bucket: `aw-watcher-web-ios_iphone` (`type: "web.tab.current"`, `hostname: "iphone"`).
-- Combined view: `http://127.0.0.1:5600/#/activity/@all` (and phone-only at `http://127.0.0.1:5600/#/activity/iphone`).
+- **App bucket:** `aw-import-screentime_ios_iphone` (`type: "app"`, `hostname: "iphone"`). The `aw-import-screentime` prefix tells `aw-webui` it is an iOS mobile import so no AFK bucket is required. Every event's `data` must include **both** `"app"` and `"title"` (`{"app": "Messages", "title": "Messages", "source": "iphone-screentime"}`), because `aw-webui` calls `merge_events_by_keys(events, ["app", "title"])` on `aw-import-screentime*` buckets and silently drops events missing `"title"`.
+- **Website bucket:** `aw-watcher-web-ios_iphone` (`type: "web.tab.current"`, `hostname: "iphone"`, `data: {"url", "title", "source": "iphone-screentime"}`). `aw-webui` automatically pairs `web.tab.current` buckets on the same hostname and runs `split_url_events()` without intersecting Safari foreground events or double-counting against app totals.
+- **Views:** Phone-only activity appears at `http://127.0.0.1:5600/#/activity/iphone`, and combined desktop + phone activity appears at `http://127.0.0.1:5600/#/activity/@all`. ActivityWatch merges devices via `union_no_overlap`, prioritizes desktops over mobile imports, and reports credited vs. overlapped duration per device.
 
-Because Shortcuts only exports daily totals, `sync_iphone_screentime.py` packs each day's phone app and website events into free desktop AFK gaps inside a configurable awake window (`04:00–22:00` by default) so phone usage never lands during sleep hours or overlaps active computer time.
+### How `sync_iphone_screentime.py` Works
 
-Preview placement without writing to ActivityWatch:
+Because Shortcuts only exports daily totals, placing synthetic events blindly (for example, starting at midnight) puts phone usage during sleep hours or collides with active computer use. `sync_iphone_screentime.py` handles the import in four steps:
+
+1. **Awake window (`04:00–22:00` by default):** Configurable with `--awake-start-hour` and `--awake-end-hour` so phone time never lands overnight.
+2. **AFK-gap packing:** Queries your Mac's `aw-watcher-afk_<hostname>` bucket, computes the complement of desktop `not-afk` intervals inside the awake window, and packs the day's phone app events (and web events independently) into those free gaps—splitting across gaps when needed so phone usage does not overlap active Mac time.
+3. **Noise filtering and normalization:** Drops known keyboard extensions (`superwhisper.com`, `grammarly.com`), ad/WebView domains (`imasdk.googleapis.com`, `*.metaaivm.com`, `*.devvit.net`, `github.localhost`), invisible directional characters (`U+200E`), and transient system UI overlays (`EyeReliefUI`, `User Authentication`, `AuthenticationServicesUI`, `ServicesPaymentAngel`, `BusinessActionSheet`, `ScreenTimeUnlock`), and maps `InCallService` to `Phone` and `com.slickdeals.mobile` to `Slickdeals`.
+4. **Idempotent per-day replace:** Deletes existing events for each calendar day before inserting replacements, so re-running never creates duplicates.
+
+### Usage
+
+Preview AFK-gap placement, Mac active time, app/web totals, and any overflow without modifying ActivityWatch:
 
 ```bash
 uv run --script sync_iphone_screentime.py dry-run
 ```
 
-Sync all available files idempotently (existing events for each calendar day are replaced before inserting):
+Sync all available files into ActivityWatch:
 
 ```bash
 uv run --script sync_iphone_screentime.py sync
 ```
 
-For a daily `launchd` or `cron` job, pass `--days 7` so late-syncing iCloud files get re-packed cleanly:
+For a daily `launchd` or `cron` job, pass `--days 7` so late-syncing iCloud files get picked up and re-packed cleanly:
 
 ```bash
 uv run --script sync_iphone_screentime.py sync --days 7
 ```
 
-Useful options: `--screentime-dir`, `--api-base`, `--awake-start-hour`, `--awake-end-hour`, and `--days`. Run `uv run --script sync_iphone_screentime.py --help` for full CLI flags.
+Useful options: `--screentime-dir`, `--api-base`, `--phone-hostname`, `--app-bucket-id`, `--web-bucket-id`, `--awake-start-hour`, `--awake-end-hour`, and `--days`. Run `uv run --script sync_iphone_screentime.py --help` for full CLI flags.
 
 ## Known iOS Quirks
 

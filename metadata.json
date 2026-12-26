@@ -1,0 +1,14 @@
+{
+  "description": "Export daily iPhone app and website Screen Time usage via Apple Shortcuts and sync from iCloud Drive into ActivityWatch.",
+  "homepage": "https://github.com/iloveitaly/ios-screentime-extraction",
+  "keywords": [
+    "ios",
+    "iphone",
+    "screentime",
+    "apple-shortcuts",
+    "activitywatch",
+    "icloud-drive",
+    "time-tracking",
+    "python"
+  ]
+}
